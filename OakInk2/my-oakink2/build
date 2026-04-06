@@ -1,0 +1,6 @@
+python oakink2_mano_trans.py --data_root /share_data/datasets/OakInk-v2 --output_dir /share_data/datasets/OakInk-v2/Mano_Poses --use_full_pose
+python build_oakink2_zarr.py --data_root /share_data/datasets/OakInk-v2 --mano_dir /share_data/datasets/OakInk-v2/Mano_Poses --output /share_data/datasets/OakInk-v2/oakink2_train.zarr --use_full_pose --split_type train
+python build_oakink2_zarr.py --data_root /share_data/datasets/OakInk-v2 --mano_dir /share_data/datasets/OakInk-v2/Mano_Poses --output /share_data/datasets/OakInk-v2/oakink2_test_unseen_scene.zarr --use_full_pose --split_type test_unseen_scene
+python build_oakink2_zarr.py --data_root /share_data/datasets/OakInk-v2 --mano_dir /share_data/datasets/OakInk-v2/Mano_Poses --output /share_data/datasets/OakInk-v2/oakink2_test_unseen_task.zarr --use_full_pose --split_type test_unseen_task
+python build_oakink2_zarr.py --data_root /share_data/datasets/OakInk-v2 --mano_dir /share_data/datasets/OakInk-v2/Mano_Poses --output /share_data/datasets/OakInk-v2/oakink2_test_seen.zarr --use_full_pose --split_type test_seen
+python ../../TACO-Instructions/visualize_random_frame.py --zarr /share_data/datasets/OakInk-v2/oakink2_newpresence.zarr --use_full_pose --camera_view

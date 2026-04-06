@@ -1,0 +1,11 @@
+*.png
+*.jpg
+*.webp
+*.mp4
+
+__pycache__/
+
+debug*
+temp/
+
+.DS_Store

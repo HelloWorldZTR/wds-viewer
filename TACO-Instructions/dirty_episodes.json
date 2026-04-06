@@ -1,0 +1,34 @@
+{
+  "total_zarrs": 1,
+  "zarrs_processed": 1,
+  "total_episodes": 2,
+  "dirty_episodes": 1,
+  "clean_episodes": 1,
+  "dirty_ratio": 0.5,
+  "max_bad_frames_threshold": 30,
+  "joint_threshold": 8,
+  "episode_results": [
+    {
+      "episode_idx": 0,
+      "episode_start": 0,
+      "episode_end": 281,
+      "episode_frames": 281,
+      "bad_frames": 244,
+      "bad_ratio": 0.8683274021352313,
+      "is_dirty": true,
+      "hands": "left+right",
+      "zarr_path": "/share_data/datasets/test2/taco.zarr"
+    },
+    {
+      "episode_idx": 1,
+      "episode_start": 281,
+      "episode_end": 603,
+      "episode_frames": 322,
+      "bad_frames": 1,
+      "bad_ratio": 0.003105590062111801,
+      "is_dirty": false,
+      "hands": "left+right",
+      "zarr_path": "/share_data/datasets/test2/taco.zarr"
+    }
+  ]
+}

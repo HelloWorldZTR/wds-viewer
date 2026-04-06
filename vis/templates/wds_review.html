@@ -1,0 +1,866 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WDS Episode Review</title>
+  <style>
+    :root {
+      --bg: #f3efe7;
+      --panel: #fffdfa;
+      --panel-strong: #fff7ea;
+      --ink: #1f2430;
+      --muted: #6d7482;
+      --line: #e2d8c7;
+      --accent: #0b7a75;
+      --accent-soft: #daf1ef;
+      --warn: #c2542d;
+      --warn-soft: #fde5da;
+      --good: #2f7d32;
+      --good-soft: #e3f5e5;
+      --shadow: 0 14px 40px rgba(43, 39, 32, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Avenir Next", "Helvetica Neue", Helvetica, sans-serif;
+      background:
+        radial-gradient(circle at top left, rgba(11, 122, 117, 0.14), transparent 30%),
+        linear-gradient(180deg, #f7f3eb 0%, #f1eadf 100%);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+
+    .shell {
+      width: min(1760px, calc(100vw - 24px));
+      margin: 0 auto;
+      padding: 16px 0 28px;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      justify-content: space-between;
+      align-items: center;
+      padding: 22px 24px;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      border-radius: 24px;
+      background: rgba(255, 253, 248, 0.84);
+      backdrop-filter: blur(18px);
+      box-shadow: var(--shadow);
+      position: sticky;
+      top: 12px;
+      z-index: 10;
+    }
+
+    .title h1 {
+      margin: 0;
+      font-size: clamp(28px, 3vw, 42px);
+      line-height: 1;
+      letter-spacing: -0.03em;
+    }
+
+    .title p {
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    button {
+      border: none;
+      border-radius: 999px;
+      padding: 11px 18px;
+      font: inherit;
+      cursor: pointer;
+      transition: transform 120ms ease, opacity 120ms ease, background 120ms ease;
+    }
+
+    button:hover:not(:disabled) {
+      transform: translateY(-1px);
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    .ghost {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: #f0e5d1;
+      color: #6f5535;
+    }
+
+    .primary {
+      background: var(--accent);
+      color: white;
+    }
+
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-radius: 999px;
+      background: #f7eddc;
+      color: #7d5a33;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+
+    .page-jump {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 999px;
+      background: rgba(247, 237, 220, 0.9);
+      border: 1px solid rgba(208, 186, 154, 0.7);
+    }
+
+    .page-jump input {
+      width: 86px;
+      border: 1px solid #d8c7ae;
+      border-radius: 999px;
+      padding: 8px 12px;
+      font: inherit;
+      background: rgba(255, 255, 255, 0.92);
+      color: var(--ink);
+      text-align: center;
+    }
+
+    .page-jump input:focus {
+      outline: 2px solid rgba(11, 122, 117, 0.18);
+      border-color: #0b7a75;
+    }
+
+    .status-bar {
+      margin-top: 16px;
+      padding: 12px 16px;
+      min-height: 48px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: rgba(255, 253, 248, 0.82);
+      color: var(--muted);
+      box-shadow: var(--shadow);
+    }
+
+    .status-bar.error {
+      border-color: rgba(194, 84, 45, 0.2);
+      background: var(--warn-soft);
+      color: #83391f;
+    }
+
+    .status-bar.ok {
+      border-color: rgba(47, 125, 50, 0.2);
+      background: var(--good-soft);
+      color: #245f27;
+    }
+
+    .episodes {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+      margin-top: 18px;
+    }
+
+    .episode-card {
+      border: 1px solid rgba(236, 226, 208, 0.9);
+      border-radius: 18px;
+      padding: 14px;
+      background: rgba(255, 253, 249, 0.92);
+      box-shadow: var(--shadow);
+      animation: rise 220ms ease;
+    }
+
+    .episode-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: start;
+      margin-bottom: 10px;
+    }
+
+    .episode-title {
+      min-width: 0;
+    }
+
+    .episode-title h2 {
+      margin: 0;
+      font-size: 18px;
+      line-height: 1.15;
+      word-break: break-word;
+    }
+
+    .episode-subtitle {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .summary-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chip {
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: #f4ecdf;
+      color: #76583b;
+    }
+
+    .chip.good {
+      background: var(--good-soft);
+      color: #285f2b;
+    }
+
+    .chip.warn {
+      background: var(--warn-soft);
+      color: #8a4529;
+    }
+
+    .frame-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .frame-card {
+      border: 1px solid #ece0cc;
+      border-radius: 14px;
+      padding: 10px;
+      background: var(--panel);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+
+    .frame-card.pending {
+      border-style: dashed;
+    }
+
+    .frame-card.pass {
+      border-color: rgba(47, 125, 50, 0.35);
+      box-shadow: inset 0 0 0 1px rgba(47, 125, 50, 0.04);
+    }
+
+    .frame-card.fail {
+      border-color: rgba(194, 84, 45, 0.35);
+      box-shadow: inset 0 0 0 1px rgba(194, 84, 45, 0.04);
+    }
+
+    .frame-card img {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      object-fit: cover;
+      border-radius: 16px;
+      background: #efe6d8;
+    }
+
+    .frame-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      flex-wrap: wrap;
+    }
+
+    .frame-label {
+      font-weight: 600;
+    }
+
+    .presence-chip {
+      padding: 4px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      border: 1px solid rgba(0, 0, 0, 0.08);
+    }
+
+    .presence-none {
+      background: #ebebeb;
+      color: #4f5561;
+    }
+
+    .presence-left {
+      background: #0b63ff;
+      color: #ffffff;
+      box-shadow: 0 0 0 2px rgba(11, 99, 255, 0.15);
+    }
+
+    .presence-right {
+      background: #ff3b3b;
+      color: #ffffff;
+      box-shadow: 0 0 0 2px rgba(255, 59, 59, 0.14);
+    }
+
+    .presence-both {
+      background: linear-gradient(90deg, #0b63ff 0%, #0b63ff 50%, #ff3b3b 50%, #ff3b3b 100%);
+      color: #ffffff;
+      box-shadow: 0 0 0 2px rgba(122, 85, 148, 0.14);
+    }
+
+    .review-block {
+      display: grid;
+      gap: 8px;
+    }
+
+    .radio-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .radio-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border: 1px solid #e8dcc7;
+      border-radius: 999px;
+      background: #fbf7f0;
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    .reasons-panel {
+      display: none;
+      gap: 8px;
+      padding: 12px;
+      border-radius: 16px;
+      background: #fff6ef;
+      border: 1px solid #f4dacd;
+    }
+
+    .reasons-panel.visible {
+      display: grid;
+    }
+
+    .reason-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
+
+    .reason-item {
+      display: grid;
+      grid-template-columns: 18px minmax(0, 1fr);
+      align-items: start;
+      gap: 10px;
+      min-height: 42px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.74);
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    .reason-copy {
+      min-width: 0;
+    }
+
+    .reason-en {
+      font-weight: 700;
+      color: #5e3b18;
+      word-break: break-word;
+    }
+
+    .reason-zh {
+      margin-top: 2px;
+      color: #8b6a4b;
+      word-break: break-word;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 56px;
+      resize: vertical;
+      border-radius: 12px;
+      border: 1px solid #eadcc6;
+      padding: 8px 10px;
+      font: inherit;
+      background: rgba(255, 255, 255, 0.86);
+      color: inherit;
+    }
+
+    .empty {
+      padding: 36px 24px;
+      border-radius: 24px;
+      background: rgba(255, 253, 248, 0.86);
+      border: 1px solid var(--line);
+      text-align: center;
+      color: var(--muted);
+      box-shadow: var(--shadow);
+    }
+
+    @keyframes rise {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @media (max-width: 720px) {
+      .shell {
+        width: min(100vw - 20px, 1440px);
+        padding-top: 12px;
+      }
+
+      .topbar {
+        padding: 18px;
+      }
+
+      .episode-card {
+        padding: 16px;
+      }
+
+      .episodes {
+        grid-template-columns: 1fr;
+      }
+
+      .frame-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="topbar">
+      <div class="title">
+        <h1>WDS Episode Review</h1>
+        <p>Page-level preloading is enabled. Save happens before navigation.</p>
+      </div>
+      <div class="controls">
+        <span class="meta-pill" id="pageSummary">Loading…</span>
+        <div class="page-jump">
+          <input id="pageJumpInput" type="number" min="1" step="1" value="1" aria-label="Jump to page">
+          <button class="ghost" id="pageJumpButton" type="button">Go</button>
+        </div>
+        <button class="ghost" id="adminButton" type="button">Admin</button>
+        <button class="ghost" id="logoutButton" type="button">Logout</button>
+        <button class="ghost" id="prevButton" type="button">Previous</button>
+        <button class="ghost" id="nextButton" type="button">Next</button>
+        <button class="primary" id="saveButton" type="button">Save Page</button>
+      </div>
+    </div>
+
+    <div class="status-bar" id="statusBar">Loading page 1…</div>
+    <div class="episodes" id="episodesRoot"></div>
+  </div>
+
+  <script>
+    const REASON_OPTIONS = {{ reason_options|tojson }};
+    const DEFAULT_EPISODES_PER_PAGE = {{ episodes_per_page|tojson }};
+
+    const episodesRoot = document.getElementById("episodesRoot");
+    const statusBar = document.getElementById("statusBar");
+    const pageSummary = document.getElementById("pageSummary");
+    const pageJumpInput = document.getElementById("pageJumpInput");
+    const pageJumpButton = document.getElementById("pageJumpButton");
+    const adminButton = document.getElementById("adminButton");
+    const logoutButton = document.getElementById("logoutButton");
+    const prevButton = document.getElementById("prevButton");
+    const nextButton = document.getElementById("nextButton");
+    const saveButton = document.getElementById("saveButton");
+
+    let currentPage = 1;
+    let currentPageData = null;
+    let dirty = false;
+    let saving = false;
+    let frameSerial = 0;
+    const prefetchedPages = new Map();
+
+    function setStatus(message, kind = "") {
+      statusBar.textContent = message;
+      statusBar.className = `status-bar${kind ? " " + kind : ""}`;
+    }
+
+    function updateLocationPage(page) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("page", String(page));
+      window.history.replaceState({}, "", url);
+    }
+
+    function markDirty() {
+      dirty = true;
+      saveButton.textContent = "Save Page *";
+      saveButton.disabled = saving || !currentPageData || !currentPageData.episodes.length;
+    }
+
+    function clearDirty() {
+      dirty = false;
+      saveButton.textContent = "Save Page";
+      saveButton.disabled = saving || !currentPageData || !currentPageData.episodes.length;
+    }
+
+    function frameKey(episodeName, frameIdx) {
+      return `${episodeName}::${frameIdx}`;
+    }
+
+    function redirectToLogin() {
+      const nextPath = `${window.location.pathname}${window.location.search}`;
+      window.location.href = `/login?next=${encodeURIComponent(nextPath)}`;
+    }
+
+    function presenceClass(presence) {
+      if (presence === 1) {
+        return "presence-left";
+      }
+      if (presence === 2) {
+        return "presence-right";
+      }
+      if (presence === 3) {
+        return "presence-both";
+      }
+      return "presence-none";
+    }
+
+    function renderEpisodeCard(episode) {
+      const chips = [
+        `<span class="chip">sampled ${episode.sampled_frame_count}</span>`,
+        `<span class="chip">total ${episode.total_frames}</span>`,
+        `<span class="chip good">pass ${episode.review_summary.passed}</span>`,
+        `<span class="chip warn">fail ${episode.review_summary.failed}</span>`,
+        `<span class="chip">reviewed ${episode.review_summary.reviewed}/${episode.sampled_frame_count}</span>`
+      ].join("");
+
+      return `
+        <section class="episode-card">
+          <div class="episode-header">
+            <div class="episode-title">
+              <h2>${escapeHtml(episode.episode_name)}</h2>
+              <div class="episode-subtitle">sort #${episode.sort_order} · ${episode.total_frames} frames in episode</div>
+            </div>
+            <div class="summary-chips">${chips}</div>
+          </div>
+          <div class="frame-grid">
+            ${episode.frames.map((frame) => renderFrameCard(episode, frame)).join("")}
+          </div>
+        </section>
+      `;
+    }
+
+    function renderFrameCard(episode, frame) {
+      frameSerial += 1;
+      const serial = frameSerial;
+      const review = frame.review || {};
+      const status = review.status || "";
+      const checkedPass = status === "pass" ? "checked" : "";
+      const checkedFail = status === "fail" ? "checked" : "";
+      const reasons = Array.isArray(review.reasons) ? review.reasons : [];
+      const comment = typeof review.comment === "string" ? review.comment : "";
+      const reasonItems = REASON_OPTIONS.map((reason) => `
+        <label class="reason-item">
+          <input type="checkbox" data-role="reason" value="${escapeAttribute(reason.key)}" ${reasons.includes(reason.key) ? "checked" : ""}>
+          <span class="reason-copy">
+            <div class="reason-en">${escapeHtml(reason.en)}</div>
+            <div class="reason-zh">${escapeHtml(reason.zh)}</div>
+          </span>
+        </label>
+      `).join("");
+
+      const cardState = status || "pending";
+      return `
+        <article
+          class="frame-card ${cardState}"
+          data-episode-name="${escapeAttribute(episode.episode_name)}"
+          data-frame-idx="${frame.frame_idx}"
+          data-frame-key="${escapeAttribute(frameKey(episode.episode_name, frame.frame_idx))}"
+        >
+          <img src="${frame.thumb_url}" alt="Episode frame ${frame.frame_idx}" loading="lazy">
+          <div class="frame-meta">
+            <span class="frame-label">frame ${frame.frame_idx}</span>
+            <span class="presence-chip ${presenceClass(frame.presence)}">p=${frame.presence} ${escapeHtml(frame.presence_label)}</span>
+            <span>${frame.sample_order + 1}/${episode.sampled_frame_count}</span>
+          </div>
+          <div class="review-block">
+            <div class="radio-row">
+              <label class="radio-pill">
+                <input type="radio" name="review-status-${serial}" value="pass" ${checkedPass}>
+                <span>Pass</span>
+              </label>
+              <label class="radio-pill">
+                <input type="radio" name="review-status-${serial}" value="fail" ${checkedFail}>
+                <span>Fail</span>
+              </label>
+            </div>
+            <div class="reasons-panel" data-role="reasons-panel">
+              <div class="reason-grid">${reasonItems}</div>
+              <textarea data-role="comment" placeholder="Optional note for this frame">${escapeHtml(comment)}</textarea>
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
+    }
+
+    function escapeAttribute(value) {
+      return escapeHtml(value);
+    }
+
+    function updateFrameCardState(card) {
+      const status = card.querySelector('input[type="radio"]:checked')?.value || "pending";
+      card.classList.remove("pending", "pass", "fail");
+      card.classList.add(status);
+      const reasonsPanel = card.querySelector('[data-role="reasons-panel"]');
+      reasonsPanel.classList.toggle("visible", status === "fail");
+    }
+
+    function bindCardInteractions() {
+      document.querySelectorAll(".frame-card").forEach((card) => {
+        updateFrameCardState(card);
+        card.querySelectorAll('input[type="radio"], input[type="checkbox"], textarea').forEach((control) => {
+          const eventName = control.tagName === "TEXTAREA" ? "input" : "change";
+          control.addEventListener(eventName, () => {
+            updateFrameCardState(card);
+            markDirty();
+          });
+        });
+      });
+    }
+
+    function refreshChrome(data) {
+      currentPage = data.page;
+      currentPageData = data;
+      pageJumpInput.min = data.total_pages > 0 ? "1" : "0";
+      pageJumpInput.max = data.total_pages > 0 ? String(data.total_pages) : "0";
+      pageJumpInput.value = String(data.page);
+      pageSummary.textContent = data.total_pages
+        ? `Page ${data.page}/${data.total_pages} · ${data.total_episodes} episodes · ${DEFAULT_EPISODES_PER_PAGE}/page`
+        : "No indexed episodes";
+      prevButton.disabled = !data.has_prev || saving;
+      nextButton.disabled = !data.has_next || saving;
+      saveButton.disabled = saving || !data.episodes.length;
+    }
+
+    function renderPage(data) {
+      frameSerial = 0;
+      refreshChrome(data);
+      if (!data.episodes.length) {
+        episodesRoot.innerHTML = `<div class="empty">No prepared episodes found. Run <code>prepare</code> first.</div>`;
+      } else {
+        episodesRoot.innerHTML = data.episodes.map(renderEpisodeCard).join("");
+      }
+      bindCardInteractions();
+      clearDirty();
+    }
+
+    async function fetchPageData(page) {
+      const response = await fetch(`/api/page?page=${page}`);
+      if (response.status === 401) {
+        redirectToLogin();
+        throw new Error("authentication required");
+      }
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.error || `Failed to load page ${page}`);
+      }
+      return payload;
+    }
+
+    function warmImages(data) {
+      if (!data || !Array.isArray(data.episodes)) {
+        return;
+      }
+      data.episodes.forEach((episode) => {
+        episode.frames.forEach((frame) => {
+          const img = new Image();
+          img.src = frame.thumb_url;
+        });
+      });
+    }
+
+    async function preloadPage(page) {
+      if (!currentPageData || page < 1) {
+        return;
+      }
+      if (currentPageData.total_pages && page > currentPageData.total_pages) {
+        return;
+      }
+      if (prefetchedPages.has(page)) {
+        return;
+      }
+      try {
+        const payload = await fetchPageData(page);
+        prefetchedPages.set(page, payload);
+        warmImages(payload);
+      } catch (error) {
+        console.warn("Preload failed:", error);
+      }
+    }
+
+    async function loadPage(page) {
+      setStatus(`Loading page ${page}…`);
+      saveButton.disabled = true;
+
+      let payload = prefetchedPages.get(page);
+      if (payload) {
+        prefetchedPages.delete(page);
+      } else {
+        payload = await fetchPageData(page);
+      }
+
+      renderPage(payload);
+      updateLocationPage(payload.page);
+      setStatus(`Loaded page ${payload.page}. Next page is being preloaded.`, "ok");
+      preloadPage(payload.page + 1);
+    }
+
+    function collectReviewsFromDom() {
+      const reviews = [];
+      document.querySelectorAll(".frame-card").forEach((card) => {
+        const status = card.querySelector('input[type="radio"]:checked')?.value;
+        if (!status) {
+          return;
+        }
+
+        const episodeName = card.dataset.episodeName;
+        const frameIdx = Number(card.dataset.frameIdx);
+        const reasons = Array.from(card.querySelectorAll('input[data-role="reason"]:checked')).map((checkbox) => checkbox.value);
+        const comment = card.querySelector('textarea[data-role="comment"]').value.trim();
+
+        if (status === "fail" && reasons.length === 0) {
+          throw new Error(`Please choose at least one fail reason for ${episodeName} / frame ${frameIdx}.`);
+        }
+
+        reviews.push({
+          episode_name: episodeName,
+          frame_idx: frameIdx,
+          status,
+          reasons,
+          comment
+        });
+      });
+      return reviews;
+    }
+
+    async function saveCurrentPage() {
+      if (!currentPageData || !dirty) {
+        return true;
+      }
+
+      let reviews;
+      try {
+        reviews = collectReviewsFromDom();
+      } catch (error) {
+        setStatus(error.message, "error");
+        return false;
+      }
+
+      saving = true;
+      refreshChrome(currentPageData);
+      setStatus(`Saving ${reviews.length} reviews…`);
+
+      try {
+        const response = await fetch("/api/reviews/batch", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ reviews })
+        });
+        if (response.status === 401) {
+          redirectToLogin();
+          throw new Error("authentication required");
+        }
+        const payload = await response.json();
+        if (!response.ok) {
+          throw new Error(payload.error || "Failed to save reviews");
+        }
+        saving = false;
+        setStatus(`Saved ${payload.updated} reviews. Refreshing page data…`, "ok");
+        const fresh = await fetchPageData(currentPage);
+        renderPage(fresh);
+        setStatus(`Saved ${payload.updated} reviews. Next page is ready in background.`, "ok");
+        preloadPage(currentPage + 1);
+        return true;
+      } catch (error) {
+        saving = false;
+        refreshChrome(currentPageData);
+        setStatus(error.message, "error");
+        return false;
+      }
+    }
+
+    async function goToPage(targetPage) {
+      if (!currentPageData || targetPage < 1 || targetPage > currentPageData.total_pages) {
+        setStatus(`Page ${targetPage} is out of range.`, "error");
+        return;
+      }
+      const canLeave = await saveCurrentPage();
+      if (!canLeave) {
+        return;
+      }
+      await loadPage(targetPage);
+    }
+
+    prevButton.addEventListener("click", () => goToPage(currentPage - 1));
+    nextButton.addEventListener("click", () => goToPage(currentPage + 1));
+    saveButton.addEventListener("click", () => saveCurrentPage());
+    adminButton.addEventListener("click", () => { window.location.href = "/admin"; });
+    logoutButton.addEventListener("click", () => { window.location.href = "/logout"; });
+    pageJumpButton.addEventListener("click", () => {
+      const targetPage = Number(pageJumpInput.value);
+      if (!Number.isInteger(targetPage)) {
+        setStatus("Please enter a valid page number.", "error");
+        return;
+      }
+      goToPage(targetPage);
+    });
+    pageJumpInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        pageJumpButton.click();
+      }
+    });
+
+    window.addEventListener("beforeunload", (event) => {
+      if (!dirty) {
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "";
+    });
+
+    const initialPage = Math.max(1, Number(new URLSearchParams(window.location.search).get("page") || "1") || 1);
+
+    loadPage(initialPage).catch((error) => {
+      setStatus(error.message, "error");
+      episodesRoot.innerHTML = `<div class="empty">Failed to load data.</div>`;
+    });
+  </script>
+</body>
+</html>

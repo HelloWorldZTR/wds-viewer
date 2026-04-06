@@ -1,0 +1,2 @@
+python extract_episode.py --zarr /share_data/datasets/taco/taco_train.zarr/ 
+python visualize_video_joints_rerun.py --data_file ./mano_joints/episode_000_brush_\ brush_\ bowl_20230919_036.npz --web_viewer 

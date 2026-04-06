@@ -1,0 +1,7 @@
+*.png
+*.jpg
+*.webp
+*.mp4
+*.sh
+jsons/
+modify_egodex_zarr_instruction.py

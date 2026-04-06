@@ -1,0 +1,27 @@
+{
+    "garbage": [
+        "part1/fidget_magnetic_spinner_rings",
+        "part3/pick_up_and_put_down_case_or_bag"
+    ], 
+    "incomplete_episode_with_full_instruction": [
+        "extra/makeup",
+        "part1/clean_tableware",
+        "part1/fry_bread",
+        "part1/fry_egg",
+        "part3/knead_slime",
+        "part3/paint_clean_brush"
+    ],
+    "vague_language": [
+        "extra/play_mancala",
+        "extra/play_reversi",
+        "extra/push_pop_toy",
+        "part4/play_reset_connect_four",
+        "part4/rake_smooth_zen_garden"
+    ],
+    "other_problems": [
+        "part1/color",
+        "part2/assemble_disassemble_furniture_bench_chair",
+        "part2/insert_remove_furniture_bench_round_table",
+        "part3/play_piano"
+    ]
+}
