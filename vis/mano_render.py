@@ -151,6 +151,40 @@ def _instantiate_mano_layers(layer_cls, **layer_kwargs):
     }
 
 
+def _get_preferred_torch_device():
+    if torch is None:
+        return None
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def _move_module_to_device(module, device):
+    if module is None or device is None:
+        return module
+    if hasattr(module, "to"):
+        module = module.to(device)
+    if hasattr(module, "eval"):
+        module.eval()
+    return module
+
+
+def _infer_module_device(module):
+    if module is None or torch is None:
+        return None
+    if hasattr(module, "parameters"):
+        try:
+            param = next(module.parameters())
+            return param.device
+        except StopIteration:
+            pass
+    if hasattr(module, "buffers"):
+        try:
+            buffer = next(module.buffers())
+            return buffer.device
+        except StopIteration:
+            pass
+    return _get_preferred_torch_device()
+
+
 def get_cached_mano_layers():
     """Lazily initialize and cache left/right MANO layers."""
     global _MANO_LAYERS_CACHE
@@ -173,25 +207,27 @@ def get_cached_mano_layers():
         return None
 
     try:
+        device = _get_preferred_torch_device()
         _MANO_LAYERS_CACHE = {
-            "left": layer_cls(
+            "left": _move_module_to_device(layer_cls(
                 mano_root=mano_root,
                 use_pca=True,
                 ncomps=45,
                 flat_hand_mean=True,
                 side="left",
                 center_idx=0,
-            ),
-            "right": layer_cls(
+            ), device),
+            "right": _move_module_to_device(layer_cls(
                 mano_root=mano_root,
                 use_pca=True,
                 ncomps=45,
                 flat_hand_mean=True,
                 side="right",
                 center_idx=0,
-            ),
+            ), device),
         }
-        print("MANO layers initialized")
+        device_name = "unknown" if device is None else str(device)
+        print(f"MANO layers initialized on {device_name}")
         return _MANO_LAYERS_CACHE
     except Exception as e:
         print(f"Error occurred while initializing MANO layers: {e}")
@@ -708,13 +744,18 @@ def generate_mano_mesh(mano_layer, pose_params, global_r_aa, trans, shape_params
         theta = np.concatenate([global_r_aa.reshape(1, 3), pose_params.reshape(1, 15)], axis=1)
     else:
         theta = np.concatenate([global_r_aa.reshape(1, 3), pose_params.reshape(1, 45)], axis=1)
+    device = _infer_module_device(mano_layer)
     theta_t = torch.from_numpy(theta).float()
+    if device is not None:
+        theta_t = theta_t.to(device)
     
     # 形状参数
     if shape_params is not None:
         beta_t = torch.from_numpy(shape_params.reshape(1, 10)).float()
     else:
         beta_t = torch.zeros((1, 10), dtype=torch.float32)
+    if device is not None:
+        beta_t = beta_t.to(device)
     
     # MANO 推理
     with torch.no_grad():

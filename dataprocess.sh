@@ -75,7 +75,7 @@ python convert_wds_lowdim.py \
 python OakInk2/my-oakink2/build_oakink2_wds.py \
     --data_root /share_data/guantianrui/datasets/OakInk-v2/ \
     --mano_dir /share_data/guantianrui/datasets/OakInk-v2/Mano_Poses \
-    --output /share_data/zhangtingrui/datasets/oakink2_v3/oakink2 \
+    --output /share_data/zhangtingrui/datasets/oakink2_v5/oakink2 \
     --use_full_pose
 
 python3 OakInk2/my-oakink2/fix_oakink2_presence_wds.py \

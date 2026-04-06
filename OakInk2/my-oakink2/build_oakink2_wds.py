@@ -11,10 +11,10 @@ Each sample corresponds to one frame and contains:
 from __future__ import annotations
 
 import argparse
-import ast
 import io
 import json
 import os
+import sys
 import tarfile
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -22,6 +22,20 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 from PIL import Image
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+VIS_DIR = REPO_ROOT / "vis"
+if str(VIS_DIR) not in sys.path:
+    sys.path.insert(0, str(VIS_DIR))
+
+from mano_render import (  # type: ignore
+    generate_mano_mesh,
+    get_cached_mano_layers,
+    parse_intrinsics,
+    project_points,
+    rot6_to_rotmat,
+    rotmat_to_axisangle,
+)
 
 
 DEFAULT_CAMERA_SERIAL = "104422070969"
@@ -250,91 +264,98 @@ def normalize_shape_sequence(
     )
 
 
-def _normalize_interval(interval: object) -> Optional[Tuple[int, int]]:
-    if interval is None:
-        return None
-    if not isinstance(interval, (tuple, list)) or len(interval) != 2:
-        return None
-    try:
-        start = int(interval[0])
-        end = int(interval[1])
-    except Exception:
-        return None
-    if end < start:
-        return None
-    return start, end
+def count_invisible_joints(
+    side: str,
+    pose: np.ndarray,
+    translation: np.ndarray,
+    rotation_6d: np.ndarray,
+    shape: np.ndarray,
+    extrinsic: np.ndarray,
+    intrinsic: np.ndarray,
+    image_shape: Tuple[int, int, int],
+    mano_layers,
+) -> int:
+    rotmat = rot6_to_rotmat(np.asarray(rotation_6d, dtype=np.float32))
+    axis_angle = rotmat_to_axisangle(rotmat)
+    _, joints_world = generate_mano_mesh(
+        mano_layers[side],
+        np.asarray(pose, dtype=np.float32),
+        axis_angle,
+        np.asarray(translation, dtype=np.float32),
+        np.asarray(shape, dtype=np.float32),
+    )
+    if joints_world is None:
+        raise ValueError(f"MANO joints are unavailable for side={side}")
 
+    extrinsic_arr = np.asarray(extrinsic, dtype=np.float32)
+    extrinsic_4x4 = extrinsic_arr.reshape(4, 4) if extrinsic_arr.shape == (16,) else extrinsic_arr
+    if extrinsic_4x4.shape != (4, 4):
+        raise ValueError(f"Invalid extrinsic shape: {extrinsic_arr.shape}")
 
-def load_hand_intervals_from_program_info(
-    dataset_root: str, episode_name: str
-) -> Tuple[List[Tuple[int, int]], List[Tuple[int, int]]]:
-    program_tar_path = os.path.join(dataset_root, "program.tar")
-    if not os.path.isfile(program_tar_path):
-        print("Warning: program.tar not found, defaulting to both hands")
-        return [], []
+    parsed_intrinsic = parse_intrinsics(intrinsic)
+    if parsed_intrinsic is None:
+        raise ValueError(f"Invalid intrinsic shape: {np.asarray(intrinsic).shape}")
+    fx, fy, cx, cy = parsed_intrinsic
 
-    left_intervals: List[Tuple[int, int]] = []
-    right_intervals: List[Tuple[int, int]] = []
+    R_wc = extrinsic_4x4[:3, :3]
+    t_wc = extrinsic_4x4[:3, 3]
+    joints_cam = (R_wc @ joints_world.T).T + t_wc.reshape(1, 3)
+    uv = project_points(joints_cam, fx, fy, cx, cy)
 
-    try:
-        with tarfile.open(program_tar_path, "r") as tar:
-            program_info_path = f"program/program_info/{episode_name}.json"
-            try:
-                member = tar.getmember(program_info_path)
-            except KeyError:
-                print(f"Warning: {program_info_path} not found in program.tar")
-                return [], []
-
-            extracted = tar.extractfile(member)
-            if extracted is None:
-                print(f"Warning: failed to read {program_info_path}")
-                return [], []
-
-            program_info = json.load(extracted)
-            for key_str in program_info.keys():
-                try:
-                    key_tuple = ast.literal_eval(key_str)
-                except Exception as exc:
-                    print(f"Warning: failed to parse program key '{key_str}': {exc}")
-                    continue
-
-                if not isinstance(key_tuple, (tuple, list)) or len(key_tuple) != 2:
-                    continue
-
-                left_interval = _normalize_interval(key_tuple[0])
-                right_interval = _normalize_interval(key_tuple[1])
-                if left_interval is not None:
-                    left_intervals.append(left_interval)
-                if right_interval is not None:
-                    right_intervals.append(right_interval)
-    except Exception as exc:
-        print(f"Warning: failed to open program.tar: {exc}")
-        return [], []
-
-    return left_intervals, right_intervals
+    image_height, image_width = image_shape[:2]
+    visible = (
+        (joints_cam[:, 2] > 1e-6)
+        & (uv[:, 0] >= 0)
+        & (uv[:, 0] < image_width)
+        & (uv[:, 1] >= 0)
+        & (uv[:, 1] < image_height)
+    )
+    return int(np.count_nonzero(~visible))
 
 
 def compute_frame_presence_codes(
-    dataset_root: str, episode_name: str, frame_ids: np.ndarray
+    left_pose: np.ndarray,
+    right_pose: np.ndarray,
+    left_wrist: np.ndarray,
+    right_wrist: np.ndarray,
+    left_shape: np.ndarray,
+    right_shape: np.ndarray,
+    extrinsics: np.ndarray,
+    intrinsics: np.ndarray,
+    image_shape: Tuple[int, int, int],
+    mano_layers,
+    visibility_threshold: int,
 ) -> np.ndarray:
-    left_intervals, right_intervals = load_hand_intervals_from_program_info(dataset_root, episode_name)
-    if not left_intervals and not right_intervals:
-        return np.full((len(frame_ids),), 3, dtype=np.int8)
+    """Use MANO projection instead of annotation data."""
+    num_frames = int(np.asarray(left_pose).shape[0])
+    presence = np.zeros((num_frames,), dtype=np.int8)
 
-    frame_ids = np.asarray(frame_ids, dtype=np.int64).reshape(-1)
-    presence = np.zeros((frame_ids.shape[0],), dtype=np.int8)
-
-    for idx, frame_id in enumerate(frame_ids.tolist()):
-        left_present = any(start <= frame_id <= end for start, end in left_intervals)
-        right_present = any(start <= frame_id <= end for start, end in right_intervals)
-        if left_present and right_present:
-            presence[idx] = 3
-        elif left_present:
-            presence[idx] = 1
-        elif right_present:
-            presence[idx] = 2
-        else:
-            presence[idx] = 0
+    for idx in range(num_frames):
+        left_invisible = count_invisible_joints(
+            side="left",
+            pose=left_pose[idx],
+            translation=left_wrist[idx, :3],
+            rotation_6d=left_wrist[idx, 3:],
+            shape=left_shape[idx],
+            extrinsic=extrinsics[idx],
+            intrinsic=intrinsics[idx],
+            image_shape=image_shape,
+            mano_layers=mano_layers,
+        )
+        right_invisible = count_invisible_joints(
+            side="right",
+            pose=right_pose[idx],
+            translation=right_wrist[idx, :3],
+            rotation_6d=right_wrist[idx, 3:],
+            shape=right_shape[idx],
+            extrinsic=extrinsics[idx],
+            intrinsic=intrinsics[idx],
+            image_shape=image_shape,
+            mano_layers=mano_layers,
+        )
+        left_present = left_invisible < visibility_threshold
+        right_present = right_invisible < visibility_threshold
+        presence[idx] = (1 if left_present else 0) + (2 if right_present else 0)
 
     return presence
 
@@ -437,6 +458,7 @@ def build_oakink2_lowdim_wds(
     use_pca: bool = True,
     img_size: int = 384,
     maxcount: int = 10000,
+    visibility_threshold: int = 20,
 ) -> None:
     try:
         import webdataset as wds
@@ -450,6 +472,13 @@ def build_oakink2_lowdim_wds(
     print(f"Use PCA input: {use_pca}")
     print(f"Image size: {img_size}")
     print(f"Max samples per shard: {maxcount}")
+    print(f"Visibility threshold: invisible joints >= {visibility_threshold}")
+
+    mano_layers = get_cached_mano_layers()
+    if mano_layers is None:
+        raise RuntimeError(
+            "MANO layers are unavailable. Please ensure manopth and MANO models are configured."
+        )
 
     suffix = "pca" if use_pca else "full"
     episodes = build_episode_index(dataset_root, mano_dir, suffix)
@@ -522,7 +551,19 @@ def build_oakink2_lowdim_wds(
             )
 
             images = extract_images_from_tar(str(ep["tar_file"]), ep_name, T, img_size)
-            presence_codes = compute_frame_presence_codes(dataset_root, ep_name, left_frame_ids)
+            presence_codes = compute_frame_presence_codes(
+                left_pose=left_pose,
+                right_pose=right_pose,
+                left_wrist=left_wrist,
+                right_wrist=right_wrist,
+                left_shape=left_shape,
+                right_shape=right_shape,
+                extrinsics=cam_extr_flat,
+                intrinsics=cam_intr_flat,
+                image_shape=tuple(int(x) for x in images.shape[1:]),
+                mano_layers=mano_layers,
+                visibility_threshold=visibility_threshold,
+            )
 
             episode_written = 0
             key_prefix = sanitize_key(ep_name)
@@ -608,6 +649,12 @@ def main() -> None:
         default=10000,
         help="Maximum samples per output shard",
     )
+    parser.add_argument(
+        "--visibility-threshold",
+        type=int,
+        default=18,
+        help="A hand is marked absent when invisible joint count is >= this threshold",
+    )
 
     args = parser.parse_args()
 
@@ -617,6 +664,8 @@ def main() -> None:
         raise ValueError("--img_size must be positive")
     if args.maxcount <= 0:
         raise ValueError("--maxcount must be positive")
+    if args.visibility_threshold < 0:
+        raise ValueError("--visibility-threshold must be >= 0")
 
     use_pca = True
     if args.use_full_pose:
@@ -631,6 +680,7 @@ def main() -> None:
         use_pca=use_pca,
         img_size=args.img_size,
         maxcount=args.maxcount,
+        visibility_threshold=args.visibility_threshold,
     )
 
 
