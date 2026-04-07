@@ -161,19 +161,29 @@ def reason_option_keys(reason_options: Iterable[Dict[str, str]]) -> List[str]:
     return [str(option["key"]) for option in reason_options]
 
 
+def table_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
+    return {
+        str(row["name"] if hasattr(row, "keys") else row[1])
+        for row in conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+    }
+
+
 def create_tables(conn: sqlite3.Connection) -> None:
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS episodes (
             episode_name TEXT PRIMARY KEY,
+            episode_idx INTEGER,
             sort_order INTEGER NOT NULL,
             total_frames INTEGER NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS sampled_frames (
             episode_name TEXT NOT NULL,
+            episode_idx INTEGER,
             frame_idx INTEGER NOT NULL,
             presence INTEGER NOT NULL DEFAULT 0,
+            shard_name TEXT NOT NULL DEFAULT '',
             thumb_relpath TEXT NOT NULL,
             sample_order INTEGER NOT NULL,
             PRIMARY KEY (episode_name, frame_idx)
@@ -181,7 +191,9 @@ def create_tables(conn: sqlite3.Connection) -> None:
 
         CREATE TABLE IF NOT EXISTS frame_reviews (
             episode_name TEXT NOT NULL,
+            episode_idx INTEGER,
             frame_idx INTEGER NOT NULL,
+            shard_name TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL CHECK(status IN ('pass', 'fail')),
             reasons_json TEXT NOT NULL,
             comment TEXT NOT NULL DEFAULT '',
@@ -198,12 +210,23 @@ def create_tables(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_sampled_frames_episode_order ON sampled_frames(episode_name, sample_order);
         """
     )
-    sampled_frame_columns = {
-        str(row["name"] if hasattr(row, "keys") else row[1])
-        for row in conn.execute("PRAGMA table_info(sampled_frames)").fetchall()
-    }
+    episode_columns = table_columns(conn, "episodes")
+    if "episode_idx" not in episode_columns:
+        conn.execute("ALTER TABLE episodes ADD COLUMN episode_idx INTEGER")
+
+    sampled_frame_columns = table_columns(conn, "sampled_frames")
     if "presence" not in sampled_frame_columns:
         conn.execute("ALTER TABLE sampled_frames ADD COLUMN presence INTEGER NOT NULL DEFAULT 0")
+    if "episode_idx" not in sampled_frame_columns:
+        conn.execute("ALTER TABLE sampled_frames ADD COLUMN episode_idx INTEGER")
+    if "shard_name" not in sampled_frame_columns:
+        conn.execute("ALTER TABLE sampled_frames ADD COLUMN shard_name TEXT NOT NULL DEFAULT ''")
+
+    review_columns = table_columns(conn, "frame_reviews")
+    if "episode_idx" not in review_columns:
+        conn.execute("ALTER TABLE frame_reviews ADD COLUMN episode_idx INTEGER")
+    if "shard_name" not in review_columns:
+        conn.execute("ALTER TABLE frame_reviews ADD COLUMN shard_name TEXT NOT NULL DEFAULT ''")
     conn.commit()
 
 
@@ -275,6 +298,7 @@ def fetch_episode_review_summary(conn: sqlite3.Connection) -> List[Dict]:
             e.episode_name,
             e.sort_order,
             e.total_frames,
+            GROUP_CONCAT(DISTINCT CASE WHEN sf.shard_name <> '' THEN sf.shard_name END) AS shard_names,
             COUNT(sf.frame_idx) AS sampled_frame_count,
             SUM(CASE WHEN fr.status IS NOT NULL THEN 1 ELSE 0 END) AS reviewed_count,
             SUM(CASE WHEN fr.status = 'pass' THEN 1 ELSE 0 END) AS passed_count,
@@ -302,6 +326,7 @@ def fetch_episode_review_summary(conn: sqlite3.Connection) -> List[Dict]:
                 "episode_name": str(row["episode_name"]),
                 "sort_order": int(row["sort_order"]),
                 "total_frames": int(row["total_frames"]),
+                "shard_names": str(row["shard_names"] or ""),
                 "sampled_frame_count": sampled_frame_count,
                 "reviewed_count": reviewed_count,
                 "passed_count": passed_count,
@@ -351,6 +376,20 @@ def build_episode_cache_rel_dir(sort_order: int, episode_name: str) -> str:
     return f"{sort_order:08d}_{sanitized[:96]}"
 
 
+def resolve_episode_idx(frames: List[Dict], episode_name: str) -> Optional[int]:
+    episode_indices = {
+        int(frame["episode_idx"])
+        for frame in frames
+        if frame.get("episode_idx") is not None
+    }
+    if not episode_indices:
+        return None
+    if len(episode_indices) > 1:
+        values = ", ".join(str(value) for value in sorted(episode_indices))
+        print(f"[prepare] warning: inconsistent episode_idx for {episode_name}: {values}")
+    return min(episode_indices)
+
+
 def add_presence_badge(image_rgb: np.ndarray, presence: int) -> np.ndarray:
     import cv2
 
@@ -378,7 +417,14 @@ def save_render_bundle(sample: Dict, output_path: Path) -> None:
     bundle = {
         "image": np.asarray(sample["image"], dtype=np.uint8),
         "presence": np.asarray([int(sample.get("presence", 0))], dtype=np.int8),
+        "frame_idx": np.asarray([int(sample["frame_idx"])], dtype=np.int32),
     }
+    if sample.get("episode_idx") is not None:
+        bundle["episode_idx"] = np.asarray([int(sample["episode_idx"])], dtype=np.int32)
+    if sample.get("episode_name"):
+        bundle["episode_name"] = np.asarray([str(sample["episode_name"])])
+    if sample.get("shard_name"):
+        bundle["shard_name"] = np.asarray([str(sample["shard_name"])])
     for key in ("state_hand", "state_wrist", "state_shape", "extrinsic", "intrinsic"):
         if key in sample:
             bundle[key] = np.asarray(sample[key])
@@ -477,10 +523,11 @@ def prepare_cache(
             total_frames = len(frames)
             if total_frames < 1:
                 continue
+            episode_idx = resolve_episode_idx(frames, episode_name)
 
             conn.execute(
-                "INSERT INTO episodes (episode_name, sort_order, total_frames) VALUES (?, ?, ?)",
-                (episode_name, episode_count - 1, total_frames),
+                "INSERT INTO episodes (episode_name, episode_idx, sort_order, total_frames) VALUES (?, ?, ?, ?)",
+                (episode_name, episode_idx, episode_count - 1, total_frames),
             )
 
             rel_dir = build_episode_cache_rel_dir(episode_count - 1, episode_name)
@@ -488,7 +535,9 @@ def prepare_cache(
             for sample_order, frame_position in enumerate(sample_positions):
                 frame = frames[frame_position]
                 frame_idx = int(frame["frame_idx"])
+                frame_episode_idx = int(frame["episode_idx"]) if frame.get("episode_idx") is not None else episode_idx
                 presence = int(frame.get("presence", 0))
+                shard_name = str(frame.get("shard_name", ""))
                 bundle_filename = f"{sample_order:02d}_{frame_idx:06d}.npz"
                 thumb_relpath = str(Path(rel_dir) / bundle_filename)
                 bundle_abspath = cache_dir / thumb_relpath
@@ -496,10 +545,10 @@ def prepare_cache(
                     save_render_bundle(frame, bundle_abspath)
                 conn.execute(
                     """
-                    INSERT INTO sampled_frames (episode_name, frame_idx, presence, thumb_relpath, sample_order)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO sampled_frames (episode_name, episode_idx, frame_idx, presence, shard_name, thumb_relpath, sample_order)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (episode_name, frame_idx, presence, thumb_relpath, sample_order),
+                    (episode_name, frame_episode_idx, frame_idx, presence, shard_name, thumb_relpath, sample_order),
                 )
                 sampled_count += 1
 
@@ -508,6 +557,7 @@ def prepare_cache(
             if episode_count % 20 == 0:
                 conn.commit()
 
+    sync_review_source_metadata(conn)
     conn.commit()
     conn.close()
     print(f"[prepare] done: episodes={episode_count} sampled_frames={sampled_count} db={db_path} cache={cache_dir}")
@@ -568,25 +618,95 @@ def normalize_review_payload(raw_review: Dict, allowed_reasons: Iterable[str]) -
     }
 
 
+def lookup_review_source_metadata(conn: sqlite3.Connection, episode_name: str, frame_idx: int) -> Dict[str, Optional[int] | str]:
+    row = conn.execute(
+        """
+        SELECT
+            sf.episode_idx AS sampled_episode_idx,
+            sf.shard_name AS sampled_shard_name,
+            e.episode_idx AS episode_episode_idx
+        FROM sampled_frames AS sf
+        LEFT JOIN episodes AS e
+          ON e.episode_name = sf.episode_name
+        WHERE sf.episode_name = ?
+          AND sf.frame_idx = ?
+        """,
+        (episode_name, frame_idx),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"Unknown sampled frame for review: {episode_name}:{frame_idx}")
+    episode_idx = row["sampled_episode_idx"]
+    if episode_idx is None:
+        episode_idx = row["episode_episode_idx"]
+    return {
+        "episode_idx": int(episode_idx) if episode_idx is not None else None,
+        "shard_name": str(row["sampled_shard_name"] or ""),
+    }
+
+
+def sync_review_source_metadata(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        UPDATE frame_reviews
+        SET
+            episode_idx = COALESCE(
+                (
+                    SELECT sf.episode_idx
+                    FROM sampled_frames AS sf
+                    WHERE sf.episode_name = frame_reviews.episode_name
+                      AND sf.frame_idx = frame_reviews.frame_idx
+                ),
+                (
+                    SELECT e.episode_idx
+                    FROM episodes AS e
+                    WHERE e.episode_name = frame_reviews.episode_name
+                ),
+                episode_idx
+            ),
+            shard_name = COALESCE(
+                (
+                    SELECT sf.shard_name
+                    FROM sampled_frames AS sf
+                    WHERE sf.episode_name = frame_reviews.episode_name
+                      AND sf.frame_idx = frame_reviews.frame_idx
+                ),
+                shard_name
+            )
+        """
+    )
+
+
 def save_reviews(conn: sqlite3.Connection, reviews: List[Dict], allowed_reasons: Iterable[str]) -> int:
     normalized = [normalize_review_payload(review, allowed_reasons) for review in reviews]
     if not normalized:
         return 0
+    enriched = []
+    for review in normalized:
+        source = lookup_review_source_metadata(conn, review["episode_name"], int(review["frame_idx"]))
+        enriched.append(
+            {
+                **review,
+                "episode_idx": source["episode_idx"],
+                "shard_name": source["shard_name"],
+            }
+        )
 
     conn.executemany(
         """
-        INSERT INTO frame_reviews (episode_name, frame_idx, status, reasons_json, comment, updated_at)
-        VALUES (:episode_name, :frame_idx, :status, :reasons_json, :comment, :updated_at)
+        INSERT INTO frame_reviews (episode_name, episode_idx, frame_idx, shard_name, status, reasons_json, comment, updated_at)
+        VALUES (:episode_name, :episode_idx, :frame_idx, :shard_name, :status, :reasons_json, :comment, :updated_at)
         ON CONFLICT(episode_name, frame_idx) DO UPDATE SET
+            episode_idx=excluded.episode_idx,
+            shard_name=excluded.shard_name,
             status=excluded.status,
             reasons_json=excluded.reasons_json,
             comment=excluded.comment,
             updated_at=excluded.updated_at
         """,
-        normalized,
+        enriched,
     )
     conn.commit()
-    return len(normalized)
+    return len(enriched)
 
 
 def fetch_page_records(conn: sqlite3.Connection, page: int, episodes_per_page: int) -> Dict:
@@ -611,7 +731,7 @@ def fetch_page_records(conn: sqlite3.Connection, page: int, episodes_per_page: i
 
     episode_rows = conn.execute(
         """
-        SELECT episode_name, sort_order, total_frames
+        SELECT episode_name, episode_idx, sort_order, total_frames
         FROM episodes
         ORDER BY sort_order
         LIMIT ? OFFSET ?
@@ -627,8 +747,10 @@ def fetch_page_records(conn: sqlite3.Connection, page: int, episodes_per_page: i
             f"""
             SELECT
                 sf.episode_name,
+                sf.episode_idx,
                 sf.frame_idx,
                 sf.presence,
+                sf.shard_name,
                 sf.thumb_relpath,
                 sf.sample_order,
                 fr.status,
@@ -656,9 +778,11 @@ def fetch_page_records(conn: sqlite3.Connection, page: int, episodes_per_page: i
             }
         grouped_frames[str(row["episode_name"])].append(
             {
+                "episode_idx": int(row["episode_idx"]) if row["episode_idx"] is not None else None,
                 "frame_idx": int(row["frame_idx"]),
                 "presence": int(row["presence"]),
                 "presence_label": presence_to_label(int(row["presence"])),
+                "shard_name": str(row["shard_name"] or ""),
                 "thumb_relpath": str(row["thumb_relpath"]),
                 "sample_order": int(row["sample_order"]),
                 "review": review,
@@ -675,6 +799,7 @@ def fetch_page_records(conn: sqlite3.Connection, page: int, episodes_per_page: i
         episodes.append(
             {
                 "episode_name": episode_name,
+                "episode_idx": int(row["episode_idx"]) if row["episode_idx"] is not None else None,
                 "sort_order": int(row["sort_order"]),
                 "total_frames": int(row["total_frames"]),
                 "sampled_frame_count": len(frames),

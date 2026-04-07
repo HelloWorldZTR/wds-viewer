@@ -541,6 +541,12 @@
     }
 
     function renderEpisodeCard(episode) {
+      const locatorBits = [];
+      if (Number.isInteger(episode.episode_idx)) {
+        locatorBits.push(`episode_idx ${episode.episode_idx}`);
+      }
+      locatorBits.push(`sort #${episode.sort_order}`);
+      locatorBits.push(`${episode.total_frames} frames in episode`);
       const chips = [
         `<span class="chip">sampled ${episode.sampled_frame_count}</span>`,
         `<span class="chip">total ${episode.total_frames}</span>`,
@@ -554,7 +560,7 @@
           <div class="episode-header">
             <div class="episode-title">
               <h2>${escapeHtml(episode.episode_name)}</h2>
-              <div class="episode-subtitle">sort #${episode.sort_order} · ${episode.total_frames} frames in episode</div>
+              <div class="episode-subtitle">${escapeHtml(locatorBits.join(" · "))}</div>
             </div>
             <div class="summary-chips">${chips}</div>
           </div>
@@ -574,6 +580,12 @@
       const checkedFail = status === "fail" ? "checked" : "";
       const reasons = Array.isArray(review.reasons) ? review.reasons : [];
       const comment = typeof review.comment === "string" ? review.comment : "";
+      const locatorTitleParts = [
+        `episode=${episode.episode_name}`,
+        Number.isInteger(frame.episode_idx) ? `episode_idx=${frame.episode_idx}` : null,
+        `frame_idx=${frame.frame_idx}`,
+        frame.shard_name ? `shard=${frame.shard_name}` : null
+      ].filter(Boolean);
       const reasonItems = REASON_OPTIONS.map((reason) => `
         <label class="reason-item">
           <input type="checkbox" data-role="reason" value="${escapeAttribute(reason.key)}" ${reasons.includes(reason.key) ? "checked" : ""}>
@@ -589,14 +601,18 @@
         <article
           class="frame-card ${cardState}"
           data-episode-name="${escapeAttribute(episode.episode_name)}"
+          data-episode-idx="${frame.episode_idx ?? ""}"
           data-frame-idx="${frame.frame_idx}"
+          data-shard-name="${escapeAttribute(frame.shard_name || "")}"
           data-frame-key="${escapeAttribute(frameKey(episode.episode_name, frame.frame_idx))}"
+          title="${escapeAttribute(locatorTitleParts.join(" | "))}"
         >
           <img src="${frame.thumb_url}" alt="Episode frame ${frame.frame_idx}" loading="lazy">
           <div class="frame-meta">
             <span class="frame-label">frame ${frame.frame_idx}</span>
             <span class="presence-chip ${presenceClass(frame.presence)}">p=${frame.presence} ${escapeHtml(frame.presence_label)}</span>
             <span>${frame.sample_order + 1}/${episode.sampled_frame_count}</span>
+            ${frame.shard_name ? `<span>${escapeHtml(frame.shard_name)}</span>` : ""}
           </div>
           <div class="review-block">
             <div class="radio-row">
@@ -739,6 +755,10 @@
       preloadPage(payload.page + 1);
     }
 
+    function scrollViewportToTop() {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
     function collectReviewsFromDom() {
       const reviews = [];
       document.querySelectorAll(".frame-card").forEach((card) => {
@@ -815,7 +835,7 @@
       }
     }
 
-    async function goToPage(targetPage) {
+    async function goToPage(targetPage, options = {}) {
       if (!currentPageData || targetPage < 1 || targetPage > currentPageData.total_pages) {
         setStatus(`Page ${targetPage} is out of range.`, "error");
         return;
@@ -825,10 +845,13 @@
         return;
       }
       await loadPage(targetPage);
+      if (options.scrollToTop) {
+        scrollViewportToTop();
+      }
     }
 
-    prevButton.addEventListener("click", () => goToPage(currentPage - 1));
-    nextButton.addEventListener("click", () => goToPage(currentPage + 1));
+    prevButton.addEventListener("click", () => goToPage(currentPage - 1, { scrollToTop: true }));
+    nextButton.addEventListener("click", () => goToPage(currentPage + 1, { scrollToTop: true }));
     saveButton.addEventListener("click", () => saveCurrentPage());
     adminButton.addEventListener("click", () => { window.location.href = "/admin"; });
     logoutButton.addEventListener("click", () => { window.location.href = "/logout"; });

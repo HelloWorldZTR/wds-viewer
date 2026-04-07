@@ -133,6 +133,15 @@ def scalar_int(value, default: int = 3) -> int:
         return default
 
 
+def scalar_optional_int(value) -> Optional[int]:
+    if value is None:
+        return None
+    try:
+        return int(np.asarray(value).reshape(-1)[0])
+    except Exception:
+        return None
+
+
 def has_decodable_fields(fields: Dict[str, bytes]) -> bool:
     if not REQUIRED_CORE_FIELDS.issubset(fields):
         return False
@@ -199,6 +208,7 @@ def decode_sample(fields: Dict[str, bytes]) -> Dict:
         "image": decode_jpeg(fields["image.jpg"]),
         "meta": meta,
         "frame_idx": infer_frame_idx(meta),
+        "episode_idx": scalar_optional_int(meta.get("episode_idx")),
         "episode_name": str(
             meta.get("episode_name")
             or meta.get("rel_key")
@@ -293,6 +303,7 @@ def iter_episode_samples(
         for sample_key, fields in iter_samples_in_shard(shard_path):
             sample = decode_sample(fields)
             sample["meta"]["sample_key"] = sample_key
+            sample["shard_name"] = shard_path.name
             episode_name = sample["episode_name"]
 
             if current_episode is None:

@@ -190,6 +190,7 @@
         <thead>
           <tr>
             <th>Episode</th>
+            <th>Shard</th>
             <th>Failed</th>
             <th>Reviewed</th>
             <th>Passed</th>
@@ -204,6 +205,13 @@
             <td>
               <div class="episode-name">{{ item.episode_name }}</div>
               <div class="muted">sort #{{ item.sort_order }}</div>
+            </td>
+            <td>
+              {% if item.shard_names %}
+              <div>{{ item.shard_names }}</div>
+              {% else %}
+              <div class="muted">N/A</div>
+              {% endif %}
             </td>
             <td><span class="badge {{ item.fail_class }}">{{ item.failed_count }}</span></td>
             <td>{{ item.reviewed_count }}</td>
