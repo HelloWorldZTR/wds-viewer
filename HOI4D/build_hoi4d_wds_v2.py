@@ -448,7 +448,8 @@ def load_hoi4d_episode_intrinsics(data_root: str, rel_key: str, T: int, no_resiz
 
 
 def sanitize_key(text: str) -> str:
-    return text.replace("\\", "_").replace("/", "_")
+    # Keep keys stable and filesystem/tar friendly.
+    return "".join(char if char.isalnum() or char in ("-", "_") else "_" for char in str(text))
 
 
 def make_npy_bytes(array: np.ndarray) -> bytes:
@@ -582,9 +583,11 @@ def build_hoi4d_wds(data_root: str, output: str, image_backend: str = "auto", no
 
     with wds.ShardWriter(output_pattern, maxcount=maxcount) as sink: # type:ignore
         for rel_key in keys:
-            print(f"Processing episode: {rel_key}")
-            if failed_rules and is_failed_episode(rel_key, total_episodes, failed_rules):
-                print(f"  Skipping failed episode: {rel_key}")
+            episode_name = sanitize_key(rel_key)
+            print(f"Processing episode: {episode_name}")
+            
+            if failed_rules and is_failed_episode(episode_name, total_episodes, failed_rules):
+                print(f"  Skipping failed episode: {episode_name}")
                 total_episodes += 1
                 continue
 
@@ -744,11 +747,10 @@ def build_hoi4d_wds(data_root: str, output: str, image_backend: str = "auto", no
             h, w = image_eff.shape[1:3]
 
             episode_idx = total_episodes
-            key_prefix = sanitize_key(rel_key)
             for frame_idx in range(eff_T):
                 meta = {
                     "dataset_name": "hoi4d",
-                    "episode_name": rel_key,
+                    "episode_name": episode_name,
                     "frame_idx": frame_idx,
                     "episode_idx": episode_idx,
                     "presence": int(presence_eff[frame_idx]),
@@ -759,7 +761,7 @@ def build_hoi4d_wds(data_root: str, output: str, image_backend: str = "auto", no
                 }
                 sink.write(
                     {
-                        "__key__": f"{key_prefix}_{frame_idx:06d}",
+                        "__key__": f"{episode_name}_{frame_idx:06d}",
                         "image.jpg": make_jpeg_bytes(image_eff[frame_idx]),
                         "lowdim.npy": make_npy_bytes(build_lowdim(
                             state_hand_eff[frame_idx],
