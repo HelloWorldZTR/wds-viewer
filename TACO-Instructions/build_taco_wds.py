@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """
+Note: this is the older version.
+
 Build TACO WebDataset shards with frame-level hand presence labels.
 
 Each sample corresponds to one timestep t and contains:

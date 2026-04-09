@@ -85,3 +85,13 @@ python3 OakInk2/my-oakink2/fix_oakink2_presence_wds.py \
   --debug \
   --debug-output-dir ./oakink2_presence_fixed_debug \
   --debug-limit 10
+
+python3 filter_wds_by_review.py export-failed \
+    --db path/to/wds_review.sqlite3 \
+    --output failed.jsonl
+
+python3 filter_wds_by_review.py filter-lowdim \
+    --input /share_data/zhangtingrui/datasets/hoi4d_v3 \
+    --failed-jsonl hoi4d_failed.jsonl \
+    --output /share_data/zhangtingrui/datasets/hoi4d_v3_filtered/hoi4d \
+    --maxcount 10000

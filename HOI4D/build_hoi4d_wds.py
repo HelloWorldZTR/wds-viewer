@@ -2,6 +2,8 @@
 """
 Build HOI4D WebDataset shards with frame-level hand presence labels.
 
+Note: this is the old version.
+
 Each sample corresponds to one timestep t in the native 15 FPS sequence and contains:
 - image.jpg: current RGB frame
 - state_hand.npy / state_wrist.npy / state_shape.npy
